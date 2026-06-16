@@ -2,6 +2,7 @@ import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/fu
 import { verifySession } from "../middleware/auth.js";
 import { getDatabase } from "../services/registry.js";
 import { categorizeAndLocate } from "../services/ai.js";
+import { geocodeLocation } from "../services/geocoding.js";
 import { createActivitySchema } from "@shared-tasks/shared";
 import { errorResponse, UnauthorizedError, ValidationError } from "../errors/index.js";
 
@@ -17,7 +18,9 @@ async function activitiesCreate(req: HttpRequest, context: InvocationContext): P
     }
 
     const db = await getDatabase();
-    const data = { ...parsed.data };
+    const data: typeof parsed.data & { latitude?: number | null; longitude?: number | null } = {
+      ...parsed.data,
+    };
 
     // AI enrichment: derive categories and location when the user didn't
     // supply them. Failures are non-fatal so creation always succeeds.
@@ -31,6 +34,17 @@ async function activitiesCreate(req: HttpRequest, context: InvocationContext): P
         if (needsLocation && ai.location) data.location = ai.location;
       } catch (err) {
         context.warn("AI categorization failed, continuing without it", err);
+      }
+    }
+
+    // Geocode the (possibly AI-derived) location so we can show distance from
+    // the starting location. Skipped when the client already supplied coords
+    // (e.g. from a Places autocomplete pick). Non-fatal on failure.
+    if (data.location && data.latitude == null) {
+      const coords = await geocodeLocation(data.location);
+      if (coords) {
+        data.latitude = coords.latitude;
+        data.longitude = coords.longitude;
       }
     }
 

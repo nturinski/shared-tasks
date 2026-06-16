@@ -1,6 +1,7 @@
 import { createClient, type Client } from "@libsql/client";
 import { v4 as uuidv4 } from "uuid";
-import type { Activity, Category, Suggestion, SuggestionStatus } from "@shared-tasks/shared";
+import type { Activity, Attachment, Category, Suggestion, SuggestionStatus } from "@shared-tasks/shared";
+import { distanceFromStartMiles } from "@shared-tasks/shared";
 import type { IDatabaseService, ActivityHistoryItem } from "./interfaces/database.js";
 
 const DEFAULT_CATEGORIES: { name: string; isOutdoor: boolean }[] = [
@@ -56,6 +57,13 @@ export class SqliteDatabaseService implements IDatabaseService {
         category_id TEXT NOT NULL,
         PRIMARY KEY (activity_id, category_id)
       );
+      CREATE TABLE IF NOT EXISTS activity_attachments (
+        id TEXT PRIMARY KEY,
+        activity_id TEXT NOT NULL,
+        data_url TEXT NOT NULL,
+        name TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
       CREATE TABLE IF NOT EXISTS suggestions (
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
@@ -86,6 +94,8 @@ export class SqliteDatabaseService implements IDatabaseService {
     const existing = new Set(result.rows.map((r) => String(r.name)));
     const columns: { name: string; ddl: string }[] = [
       { name: "location", ddl: "location TEXT" },
+      { name: "latitude", ddl: "latitude REAL" },
+      { name: "longitude", ddl: "longitude REAL" },
       { name: "rating", ddl: "rating INTEGER" },
       { name: "window_start", ddl: "window_start TEXT" },
       { name: "window_end", ddl: "window_end TEXT" },
@@ -132,7 +142,35 @@ export class SqliteDatabaseService implements IDatabaseService {
   private async mapActivities(rows: Record<string, unknown>[]): Promise<Activity[]> {
     const ids = rows.map((r) => r.id as string);
     const catMap = await this.categoriesForActivities(ids);
-    return rows.map((row) => this.mapRow(row, catMap.get(row.id as string) ?? []));
+    const attMap = await this.attachmentsForActivities(ids);
+    return rows.map((row) =>
+      this.mapRow(row, catMap.get(row.id as string) ?? [], attMap.get(row.id as string) ?? [])
+    );
+  }
+
+  private async attachmentsForActivities(ids: string[]): Promise<Map<string, Attachment[]>> {
+    const map = new Map<string, Attachment[]>();
+    if (ids.length === 0) return map;
+    const placeholders = ids.map(() => "?").join(", ");
+    const result = await this.client.execute({
+      sql: `SELECT id, activity_id, data_url, name, created_at
+            FROM activity_attachments
+            WHERE activity_id IN (${placeholders})
+            ORDER BY created_at ASC`,
+      args: ids,
+    });
+    for (const row of result.rows) {
+      const aid = row.activity_id as string;
+      const list = map.get(aid) ?? [];
+      list.push({
+        id: row.id as string,
+        name: (row.name as string) ?? null,
+        dataUrl: row.data_url as string,
+        createdAt: row.created_at as string,
+      });
+      map.set(aid, list);
+    }
+    return map;
   }
 
   async getActivities(): Promise<Activity[]> {
@@ -151,7 +189,12 @@ export class SqliteDatabaseService implements IDatabaseService {
     });
     if (result.rows.length === 0) return null;
     const catMap = await this.categoriesForActivities([id]);
-    return this.mapRow(result.rows[0] as unknown as Record<string, unknown>, catMap.get(id) ?? []);
+    const attMap = await this.attachmentsForActivities([id]);
+    return this.mapRow(
+      result.rows[0] as unknown as Record<string, unknown>,
+      catMap.get(id) ?? [],
+      attMap.get(id) ?? []
+    );
   }
 
   async createActivity(data: {
@@ -159,23 +202,28 @@ export class SqliteDatabaseService implements IDatabaseService {
     notes?: string | null;
     date?: string | null;
     location?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
     windowStart?: string | null;
     windowEnd?: string | null;
     categories?: string[];
+    attachments?: { dataUrl: string; name?: string | null }[];
     createdBy?: string | null;
   }): Promise<Activity> {
     await this.initialized;
     const id = uuidv4();
     const now = new Date().toISOString();
     await this.client.execute({
-      sql: `INSERT INTO activities (id, title, notes, date, location, window_start, window_end, created_by, created_at, updated_at, completed)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      sql: `INSERT INTO activities (id, title, notes, date, location, latitude, longitude, window_start, window_end, created_by, created_at, updated_at, completed)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       args: [
         id,
         data.title,
         data.notes ?? null,
         data.date ?? null,
         data.location ?? null,
+        data.latitude ?? null,
+        data.longitude ?? null,
         data.windowStart ?? null,
         data.windowEnd ?? null,
         data.createdBy ?? null,
@@ -186,6 +234,11 @@ export class SqliteDatabaseService implements IDatabaseService {
     if (data.categories && data.categories.length > 0) {
       await this.linkCategories(id, data.categories);
     }
+    if (data.attachments && data.attachments.length > 0) {
+      for (const att of data.attachments) {
+        await this.insertAttachment(id, att);
+      }
+    }
     return (await this.getActivity(id))!;
   }
 
@@ -194,6 +247,8 @@ export class SqliteDatabaseService implements IDatabaseService {
     notes?: string | null;
     date?: string | null;
     location?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
     windowStart?: string | null;
     windowEnd?: string | null;
   }): Promise<Activity | null> {
@@ -202,12 +257,14 @@ export class SqliteDatabaseService implements IDatabaseService {
     if (!existing || existing.deletedAt) return null;
 
     const sets: string[] = ["updated_at = ?"];
-    const args: (string | null)[] = [new Date().toISOString()];
+    const args: (string | number | null)[] = [new Date().toISOString()];
 
     if (data.title !== undefined) { sets.push("title = ?"); args.push(data.title); }
     if (data.notes !== undefined) { sets.push("notes = ?"); args.push(data.notes); }
     if (data.date !== undefined) { sets.push("date = ?"); args.push(data.date); }
     if (data.location !== undefined) { sets.push("location = ?"); args.push(data.location); }
+    if (data.latitude !== undefined) { sets.push("latitude = ?"); args.push(data.latitude); }
+    if (data.longitude !== undefined) { sets.push("longitude = ?"); args.push(data.longitude); }
     if (data.windowStart !== undefined) { sets.push("window_start = ?"); args.push(data.windowStart); }
     if (data.windowEnd !== undefined) { sets.push("window_end = ?"); args.push(data.windowEnd); }
 
@@ -276,6 +333,46 @@ export class SqliteDatabaseService implements IDatabaseService {
       args: [new Date().toISOString(), id],
     });
     return this.getActivity(id);
+  }
+
+  private async insertAttachment(
+    activityId: string,
+    att: { dataUrl: string; name?: string | null }
+  ): Promise<void> {
+    await this.client.execute({
+      sql: "INSERT INTO activity_attachments (id, activity_id, data_url, name, created_at) VALUES (?, ?, ?, ?, ?)",
+      args: [uuidv4(), activityId, att.dataUrl, att.name ?? null, new Date().toISOString()],
+    });
+  }
+
+  async addAttachment(
+    activityId: string,
+    data: { dataUrl: string; name?: string | null }
+  ): Promise<Activity | null> {
+    await this.initialized;
+    const existing = await this.getActivity(activityId);
+    if (!existing || existing.deletedAt) return null;
+    await this.insertAttachment(activityId, data);
+    await this.client.execute({
+      sql: "UPDATE activities SET updated_at = ? WHERE id = ?",
+      args: [new Date().toISOString(), activityId],
+    });
+    return this.getActivity(activityId);
+  }
+
+  async deleteAttachment(activityId: string, attachmentId: string): Promise<Activity | null> {
+    await this.initialized;
+    const existing = await this.getActivity(activityId);
+    if (!existing || existing.deletedAt) return null;
+    await this.client.execute({
+      sql: "DELETE FROM activity_attachments WHERE id = ? AND activity_id = ?",
+      args: [attachmentId, activityId],
+    });
+    await this.client.execute({
+      sql: "UPDATE activities SET updated_at = ? WHERE id = ?",
+      args: [new Date().toISOString(), activityId],
+    });
+    return this.getActivity(activityId);
   }
 
   private async linkCategories(activityId: string, names: string[]): Promise<void> {
@@ -471,17 +568,23 @@ export class SqliteDatabaseService implements IDatabaseService {
     return Number(result.rows[0].count);
   }
 
-  private mapRow(row: Record<string, unknown>, categories: string[]): Activity {
+  private mapRow(row: Record<string, unknown>, categories: string[], attachments: Attachment[]): Activity {
+    const latitude = row.latitude != null ? Number(row.latitude) : null;
+    const longitude = row.longitude != null ? Number(row.longitude) : null;
     return {
       id: row.id as string,
       title: row.title as string,
       notes: (row.notes as string) ?? null,
       date: (row.date as string) ?? null,
       location: (row.location as string) ?? null,
+      latitude,
+      longitude,
+      distanceMiles: distanceFromStartMiles(latitude, longitude),
       rating: row.rating != null ? Number(row.rating) : null,
       windowStart: (row.window_start as string) ?? null,
       windowEnd: (row.window_end as string) ?? null,
       categories,
+      attachments,
       createdBy: (row.created_by as string) ?? null,
       createdAt: row.created_at as string,
       updatedAt: row.updated_at as string,

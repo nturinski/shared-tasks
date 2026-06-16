@@ -2,16 +2,21 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import type { Category } from "@shared-tasks/shared";
 import { api } from "../api/client";
+import { fileToCompressedDataUrl } from "../utils/image";
 import CategoryPicker from "./CategoryPicker";
+import LocationAutocomplete from "./LocationAutocomplete";
 
 export interface ActivityFormData {
   title: string;
   notes?: string;
   date?: string;
   location?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   windowStart?: string;
   windowEnd?: string;
   categories?: string[];
+  attachments?: { dataUrl: string; name?: string | null }[];
 }
 
 interface Props {
@@ -27,9 +32,13 @@ export default function ActivityForm({ onSubmit, initialData, onCancel, categori
   const [notes, setNotes] = useState(initialData?.notes || "");
   const [date, setDate] = useState(initialData?.date || "");
   const [location, setLocation] = useState(initialData?.location || "");
+  const [latitude, setLatitude] = useState<number | null>(initialData?.latitude ?? null);
+  const [longitude, setLongitude] = useState<number | null>(initialData?.longitude ?? null);
   const [windowStart, setWindowStart] = useState(initialData?.windowStart || "");
   const [windowEnd, setWindowEnd] = useState(initialData?.windowEnd || "");
   const [selectedCategories, setSelectedCategories] = useState<string[]>(initialData?.categories || []);
+  const [stagedPhotos, setStagedPhotos] = useState<{ dataUrl: string; name?: string | null }[]>([]);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(!!initialData);
   const [parsing, setParsing] = useState(false);
 
@@ -38,10 +47,29 @@ export default function ActivityForm({ onSubmit, initialData, onCancel, categori
     setNotes("");
     setDate("");
     setLocation("");
+    setLatitude(null);
+    setLongitude(null);
     setWindowStart("");
     setWindowEnd("");
     setSelectedCategories([]);
+    setStagedPhotos([]);
+    setPhotoError(null);
     setExpanded(false);
+  };
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = ""; // allow re-selecting the same file
+    if (files.length === 0) return;
+    setPhotoError(null);
+    for (const file of files) {
+      try {
+        const dataUrl = await fileToCompressedDataUrl(file);
+        setStagedPhotos((prev) => [...prev, { dataUrl, name: file.name }]);
+      } catch {
+        setPhotoError("Couldn't process that image. Try a different photo.");
+      }
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -52,9 +80,12 @@ export default function ActivityForm({ onSubmit, initialData, onCancel, categori
       notes: notes.trim() || undefined,
       date: date || undefined,
       location: location.trim() || undefined,
+      latitude: location.trim() ? latitude ?? undefined : undefined,
+      longitude: location.trim() ? longitude ?? undefined : undefined,
       windowStart: windowStart || undefined,
       windowEnd: windowEnd || undefined,
       categories: selectedCategories.length ? selectedCategories : undefined,
+      attachments: stagedPhotos.length ? stagedPhotos : undefined,
     });
     if (!initialData) reset();
   };
@@ -132,10 +163,20 @@ export default function ActivityForm({ onSubmit, initialData, onCancel, categori
                 rows={2}
                 className="w-full px-3 py-2 rounded-lg border border-gray-200 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none text-sm resize-none"
               />
-              <input
-                type="text"
+              <LocationAutocomplete
                 value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                onChange={(v) => {
+                  setLocation(v);
+                  // Manual edits invalidate any previously selected coords;
+                  // the server will re-geocode the typed text.
+                  setLatitude(null);
+                  setLongitude(null);
+                }}
+                onSelect={(p) => {
+                  setLocation(p.location);
+                  setLatitude(p.latitude);
+                  setLongitude(p.longitude);
+                }}
                 placeholder="Location (optional)"
                 className="w-full px-3 py-2 rounded-lg border border-gray-200 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none text-sm"
               />
@@ -176,6 +217,38 @@ export default function ActivityForm({ onSubmit, initialData, onCancel, categori
                   onChange={setSelectedCategories}
                   onCreateCategory={onCreateCategory}
                 />
+              </div>
+              <div>
+                <p className="text-xs text-gray-500 mb-1.5">Photos</p>
+                {stagedPhotos.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {stagedPhotos.map((photo, i) => (
+                      <div key={i} className="relative group">
+                        <img
+                          src={photo.dataUrl}
+                          alt={photo.name ?? "Attachment"}
+                          className="w-16 h-16 object-cover rounded-lg border border-gray-200"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setStagedPhotos((prev) => prev.filter((_, idx) => idx !== i))}
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-gray-900/80 text-white text-xs flex items-center justify-center hover:bg-red-500 transition"
+                          aria-label="Remove photo"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-gray-300 text-gray-500 text-sm cursor-pointer hover:border-primary hover:text-primary transition">
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                  Add photos
+                  <input type="file" accept="image/*" multiple onChange={handlePhotoSelect} className="hidden" />
+                </label>
+                {photoError && <p className="text-xs text-red-500 mt-1">{photoError}</p>}
               </div>
               <div className="flex gap-2 justify-end">
                 <button

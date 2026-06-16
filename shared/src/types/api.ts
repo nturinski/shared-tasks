@@ -37,10 +37,23 @@ export interface CreateActivityRequest {
   notes?: string | null;
   date?: string | null;
   location?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   windowStart?: string | null;
   windowEnd?: string | null;
   categories?: string[];
+  attachments?: AttachmentInput[];
   createdBy?: string | null;
+}
+
+export interface AttachmentInput {
+  dataUrl: string;
+  name?: string | null;
+}
+
+export interface AddAttachmentRequest {
+  dataUrl: string;
+  name?: string | null;
 }
 
 export interface UpdateActivityRequest {
@@ -48,6 +61,8 @@ export interface UpdateActivityRequest {
   notes?: string | null;
   date?: string | null;
   location?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   windowStart?: string | null;
   windowEnd?: string | null;
 }

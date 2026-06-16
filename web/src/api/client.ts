@@ -76,6 +76,17 @@ export const api = {
       body: JSON.stringify({ categories }),
     }),
 
+  addAttachment: (id: string, data: { dataUrl: string; name?: string | null }) =>
+    request<ActivityResponse>(`/api/activities/${id}/attachments`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  deleteAttachment: (id: string, attachmentId: string) =>
+    request<ActivityResponse>(`/api/activities/${id}/attachments/${attachmentId}`, {
+      method: "DELETE",
+    }),
+
   parseActivity: (text: string) =>
     request<ParseActivityResponse>("/api/activities/parse", {
       method: "POST",

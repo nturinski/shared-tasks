@@ -1,7 +1,8 @@
 import { Pool } from "pg";
 import { DefaultAzureCredential } from "@azure/identity";
 import { v4 as uuidv4 } from "uuid";
-import type { Activity, Category, Suggestion, SuggestionStatus } from "@shared-tasks/shared";
+import type { Activity, Attachment, Category, Suggestion, SuggestionStatus } from "@shared-tasks/shared";
+import { distanceFromStartMiles } from "@shared-tasks/shared";
 import type { IDatabaseService, ActivityHistoryItem } from "./interfaces/database.js";
 
 // Microsoft Entra scope for Azure Database for PostgreSQL flexible server.
@@ -96,6 +97,17 @@ export class PostgresDatabaseService implements IDatabaseService {
       );
     `);
     await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS activity_attachments (
+        id TEXT PRIMARY KEY,
+        activity_id TEXT NOT NULL,
+        data_url TEXT NOT NULL,
+        name TEXT,
+        created_at TEXT NOT NULL DEFAULT (now()::text)
+      );
+    `);
+    await this.pool.query(`ALTER TABLE activities ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION`);
+    await this.pool.query(`ALTER TABLE activities ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION`);
+    await this.pool.query(`
       CREATE TABLE IF NOT EXISTS suggestions (
         id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
@@ -155,7 +167,35 @@ export class PostgresDatabaseService implements IDatabaseService {
   private async mapActivities(rows: Record<string, unknown>[]): Promise<Activity[]> {
     const ids = rows.map((r) => r.id as string);
     const catMap = await this.categoriesForActivities(ids);
-    return rows.map((row) => this.mapRow(row, catMap.get(row.id as string) ?? []));
+    const attMap = await this.attachmentsForActivities(ids);
+    return rows.map((row) =>
+      this.mapRow(row, catMap.get(row.id as string) ?? [], attMap.get(row.id as string) ?? [])
+    );
+  }
+
+  private async attachmentsForActivities(ids: string[]): Promise<Map<string, Attachment[]>> {
+    const map = new Map<string, Attachment[]>();
+    if (ids.length === 0) return map;
+    const placeholders = ids.map((_, i) => `$${i + 1}`).join(", ");
+    const result = await this.pool.query(
+      `SELECT id, activity_id, data_url, name, created_at
+       FROM activity_attachments
+       WHERE activity_id IN (${placeholders})
+       ORDER BY created_at ASC`,
+      ids
+    );
+    for (const row of result.rows) {
+      const aid = row.activity_id as string;
+      const list = map.get(aid) ?? [];
+      list.push({
+        id: row.id as string,
+        name: (row.name as string) ?? null,
+        dataUrl: row.data_url as string,
+        createdAt: row.created_at as string,
+      });
+      map.set(aid, list);
+    }
+    return map;
   }
 
   async getActivities(): Promise<Activity[]> {
@@ -171,7 +211,8 @@ export class PostgresDatabaseService implements IDatabaseService {
     const result = await this.pool.query("SELECT * FROM activities WHERE id = $1", [id]);
     if (result.rows.length === 0) return null;
     const catMap = await this.categoriesForActivities([id]);
-    return this.mapRow(result.rows[0], catMap.get(id) ?? []);
+    const attMap = await this.attachmentsForActivities([id]);
+    return this.mapRow(result.rows[0], catMap.get(id) ?? [], attMap.get(id) ?? []);
   }
 
   async createActivity(data: {
@@ -179,23 +220,28 @@ export class PostgresDatabaseService implements IDatabaseService {
     notes?: string | null;
     date?: string | null;
     location?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
     windowStart?: string | null;
     windowEnd?: string | null;
     categories?: string[];
+    attachments?: { dataUrl: string; name?: string | null }[];
     createdBy?: string | null;
   }): Promise<Activity> {
     await this.initialized;
     const id = uuidv4();
     const now = new Date().toISOString();
     await this.pool.query(
-      `INSERT INTO activities (id, title, notes, date, location, window_start, window_end, created_by, created_at, updated_at, completed)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 0)`,
+      `INSERT INTO activities (id, title, notes, date, location, latitude, longitude, window_start, window_end, created_by, created_at, updated_at, completed)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0)`,
       [
         id,
         data.title,
         data.notes ?? null,
         data.date ?? null,
         data.location ?? null,
+        data.latitude ?? null,
+        data.longitude ?? null,
         data.windowStart ?? null,
         data.windowEnd ?? null,
         data.createdBy ?? null,
@@ -206,6 +252,11 @@ export class PostgresDatabaseService implements IDatabaseService {
     if (data.categories && data.categories.length > 0) {
       await this.linkCategories(id, data.categories);
     }
+    if (data.attachments && data.attachments.length > 0) {
+      for (const att of data.attachments) {
+        await this.insertAttachment(id, att);
+      }
+    }
     return (await this.getActivity(id))!;
   }
 
@@ -214,6 +265,8 @@ export class PostgresDatabaseService implements IDatabaseService {
     notes?: string | null;
     date?: string | null;
     location?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
     windowStart?: string | null;
     windowEnd?: string | null;
   }): Promise<Activity | null> {
@@ -222,13 +275,15 @@ export class PostgresDatabaseService implements IDatabaseService {
     if (!existing || existing.deletedAt) return null;
 
     const sets: string[] = ["updated_at = $1"];
-    const args: (string | null)[] = [new Date().toISOString()];
+    const args: (string | number | null)[] = [new Date().toISOString()];
     let i = 2;
 
     if (data.title !== undefined) { sets.push(`title = $${i++}`); args.push(data.title); }
     if (data.notes !== undefined) { sets.push(`notes = $${i++}`); args.push(data.notes); }
     if (data.date !== undefined) { sets.push(`date = $${i++}`); args.push(data.date); }
     if (data.location !== undefined) { sets.push(`location = $${i++}`); args.push(data.location); }
+    if (data.latitude !== undefined) { sets.push(`latitude = $${i++}`); args.push(data.latitude); }
+    if (data.longitude !== undefined) { sets.push(`longitude = $${i++}`); args.push(data.longitude); }
     if (data.windowStart !== undefined) { sets.push(`window_start = $${i++}`); args.push(data.windowStart); }
     if (data.windowEnd !== undefined) { sets.push(`window_end = $${i++}`); args.push(data.windowEnd); }
 
@@ -293,6 +348,46 @@ export class PostgresDatabaseService implements IDatabaseService {
       id,
     ]);
     return this.getActivity(id);
+  }
+
+  private async insertAttachment(
+    activityId: string,
+    att: { dataUrl: string; name?: string | null }
+  ): Promise<void> {
+    await this.pool.query(
+      "INSERT INTO activity_attachments (id, activity_id, data_url, name, created_at) VALUES ($1, $2, $3, $4, $5)",
+      [uuidv4(), activityId, att.dataUrl, att.name ?? null, new Date().toISOString()]
+    );
+  }
+
+  async addAttachment(
+    activityId: string,
+    data: { dataUrl: string; name?: string | null }
+  ): Promise<Activity | null> {
+    await this.initialized;
+    const existing = await this.getActivity(activityId);
+    if (!existing || existing.deletedAt) return null;
+    await this.insertAttachment(activityId, data);
+    await this.pool.query("UPDATE activities SET updated_at = $1 WHERE id = $2", [
+      new Date().toISOString(),
+      activityId,
+    ]);
+    return this.getActivity(activityId);
+  }
+
+  async deleteAttachment(activityId: string, attachmentId: string): Promise<Activity | null> {
+    await this.initialized;
+    const existing = await this.getActivity(activityId);
+    if (!existing || existing.deletedAt) return null;
+    await this.pool.query("DELETE FROM activity_attachments WHERE id = $1 AND activity_id = $2", [
+      attachmentId,
+      activityId,
+    ]);
+    await this.pool.query("UPDATE activities SET updated_at = $1 WHERE id = $2", [
+      new Date().toISOString(),
+      activityId,
+    ]);
+    return this.getActivity(activityId);
   }
 
   private async linkCategories(activityId: string, names: string[]): Promise<void> {
@@ -465,17 +560,23 @@ export class PostgresDatabaseService implements IDatabaseService {
     return Number(result.rows[0].count);
   }
 
-  private mapRow(row: Record<string, unknown>, categories: string[]): Activity {
+  private mapRow(row: Record<string, unknown>, categories: string[], attachments: Attachment[]): Activity {
+    const latitude = row.latitude != null ? Number(row.latitude) : null;
+    const longitude = row.longitude != null ? Number(row.longitude) : null;
     return {
       id: row.id as string,
       title: row.title as string,
       notes: (row.notes as string) ?? null,
       date: (row.date as string) ?? null,
       location: (row.location as string) ?? null,
+      latitude,
+      longitude,
+      distanceMiles: distanceFromStartMiles(latitude, longitude),
       rating: row.rating != null ? Number(row.rating) : null,
       windowStart: (row.window_start as string) ?? null,
       windowEnd: (row.window_end as string) ?? null,
       categories,
+      attachments,
       createdBy: (row.created_by as string) ?? null,
       createdAt: row.created_at as string,
       updatedAt: row.updated_at as string,

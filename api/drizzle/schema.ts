@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, primaryKey } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, primaryKey } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 export const activities = sqliteTable("activities", {
@@ -7,6 +7,8 @@ export const activities = sqliteTable("activities", {
   notes: text("notes"),
   date: text("date"),
   location: text("location"),
+  latitude: real("latitude"),
+  longitude: real("longitude"),
   rating: integer("rating"),
   windowStart: text("window_start"),
   windowEnd: text("window_end"),
@@ -17,6 +19,14 @@ export const activities = sqliteTable("activities", {
   completedBy: text("completed_by"),
   completedAt: text("completed_at"),
   deletedAt: text("deleted_at"),
+});
+
+export const activityAttachments = sqliteTable("activity_attachments", {
+  id: text("id").primaryKey(),
+  activityId: text("activity_id").notNull(),
+  dataUrl: text("data_url").notNull(),
+  name: text("name"),
+  createdAt: text("created_at").notNull().default(sql`(datetime('now'))`),
 });
 
 export const categories = sqliteTable("categories", {

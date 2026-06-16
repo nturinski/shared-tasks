@@ -18,9 +18,12 @@ export interface IDatabaseService {
     notes?: string | null;
     date?: string | null;
     location?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
     windowStart?: string | null;
     windowEnd?: string | null;
     categories?: string[];
+    attachments?: { dataUrl: string; name?: string | null }[];
     createdBy?: string | null;
   }): Promise<Activity>;
   updateActivity(id: string, data: {
@@ -28,6 +31,8 @@ export interface IDatabaseService {
     notes?: string | null;
     date?: string | null;
     location?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
     windowStart?: string | null;
     windowEnd?: string | null;
   }): Promise<Activity | null>;
@@ -35,6 +40,8 @@ export interface IDatabaseService {
   toggleActivity(id: string, completedBy?: string | null): Promise<Activity | null>;
   rateActivity(id: string, rating: number): Promise<Activity | null>;
   setActivityCategories(id: string, categoryNames: string[]): Promise<Activity | null>;
+  addAttachment(activityId: string, data: { dataUrl: string; name?: string | null }): Promise<Activity | null>;
+  deleteAttachment(activityId: string, attachmentId: string): Promise<Activity | null>;
   getCalendarFeedToken(): Promise<string>;
   getDatedActivities(): Promise<Activity[]>;
 

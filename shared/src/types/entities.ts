@@ -4,10 +4,14 @@ export interface Activity {
   notes: string | null;
   date: string | null;
   location: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  distanceMiles: number | null;
   rating: number | null;
   windowStart: string | null;
   windowEnd: string | null;
   categories: string[];
+  attachments: Attachment[];
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
@@ -15,6 +19,13 @@ export interface Activity {
   completedBy: string | null;
   completedAt: string | null;
   deletedAt: string | null;
+}
+
+export interface Attachment {
+  id: string;
+  name: string | null;
+  dataUrl: string;
+  createdAt: string;
 }
 
 export interface Category {

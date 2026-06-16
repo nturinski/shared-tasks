@@ -125,7 +125,13 @@ export default function ActivitiesPage({ displayName }: Props) {
 
   const handleEdit = async (data: ActivityFormData) => {
     if (!editingActivity) return;
-    await api.updateActivity(editingActivity.id, data);
+    const { attachments, ...rest } = data;
+    await api.updateActivity(editingActivity.id, rest);
+    if (attachments?.length) {
+      for (const att of attachments) {
+        await api.addAttachment(editingActivity.id, att);
+      }
+    }
     setEditingActivity(null);
     refresh();
   };
@@ -154,6 +160,16 @@ export default function ActivitiesPage({ displayName }: Props) {
     refresh();
   };
 
+  const handleAddAttachment = async (id: string, data: { dataUrl: string; name?: string | null }) => {
+    await api.addAttachment(id, data);
+    refresh();
+  };
+
+  const handleDeleteAttachment = async (id: string, attachmentId: string) => {
+    await api.deleteAttachment(id, attachmentId);
+    refresh();
+  };
+
   const renderActivity = (activity: Activity) =>
     editingActivity?.id === activity.id ? (
       <ActivityForm
@@ -163,6 +179,8 @@ export default function ActivitiesPage({ displayName }: Props) {
           notes: activity.notes || "",
           date: activity.date ? activity.date.slice(0, 10) : "",
           location: activity.location || "",
+          latitude: activity.latitude ?? null,
+          longitude: activity.longitude ?? null,
           windowStart: activity.windowStart ? activity.windowStart.slice(0, 10) : "",
           windowEnd: activity.windowEnd ? activity.windowEnd.slice(0, 10) : "",
           categories: activity.categories,
@@ -181,6 +199,8 @@ export default function ActivitiesPage({ displayName }: Props) {
         onEdit={setEditingActivity}
         onRate={handleRate}
         onSetCategories={handleSetCategories}
+        onAddAttachment={handleAddAttachment}
+        onDeleteAttachment={handleDeleteAttachment}
         categories={categories}
         onCreateCategory={handleCreateCategory}
       />

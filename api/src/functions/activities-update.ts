@@ -2,6 +2,7 @@ import { app, HttpRequest, HttpResponseInit, InvocationContext } from "@azure/fu
 import { verifySession } from "../middleware/auth.js";
 import { getDatabase } from "../services/registry.js";
 import { categorizeAndLocate } from "../services/ai.js";
+import { geocodeLocation } from "../services/geocoding.js";
 import { updateActivitySchema, idParamSchema } from "@shared-tasks/shared";
 import { errorResponse, UnauthorizedError, ValidationError, NotFoundError } from "../errors/index.js";
 
@@ -23,7 +24,9 @@ async function activitiesUpdate(req: HttpRequest, context: InvocationContext): P
     }
 
     const db = await getDatabase();
-    const data = { ...parsed.data };
+    const data: typeof parsed.data & { latitude?: number | null; longitude?: number | null } = {
+      ...parsed.data,
+    };
 
     // Re-derive a location from the edited text when the title or notes
     // changed and the caller didn't explicitly set one. Non-fatal on failure.
@@ -41,6 +44,22 @@ async function activitiesUpdate(req: HttpRequest, context: InvocationContext): P
         }
       } catch (err) {
         context.warn("AI location extraction failed, continuing without it", err);
+      }
+    }
+
+    // Keep coordinates (and therefore distance) in sync whenever the location
+    // field is part of this update. Clearing the location clears the coords.
+    // When the client supplied coords (a Places pick), trust them.
+    if (data.location !== undefined) {
+      if (data.location) {
+        if (data.latitude == null) {
+          const coords = await geocodeLocation(data.location);
+          data.latitude = coords?.latitude ?? null;
+          data.longitude = coords?.longitude ?? null;
+        }
+      } else {
+        data.latitude = null;
+        data.longitude = null;
       }
     }
 

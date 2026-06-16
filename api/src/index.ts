@@ -13,6 +13,8 @@ import "./functions/activities-delete.js";
 import "./functions/activities-toggle.js";
 import "./functions/activities-rate.js";
 import "./functions/activities-categories.js";
+import "./functions/activities-attachments-add.js";
+import "./functions/activities-attachments-delete.js";
 import "./functions/activities-parse.js";
 import "./functions/categories-list.js";
 import "./functions/categories-create.js";
