@@ -31,6 +31,9 @@ param sessionSecret string = newGuid()
 @description('Calendar (ICS) feed token. Defaults to a generated value when not supplied.')
 param calendarFeedToken string = newGuid()
 
+@description('Location for the Azure OpenAI account. Defaults to the primary location; override if gpt-4o-mini is not available there.')
+param openAiLocation string = location
+
 var tags = {
   'azd-env-name': environmentName
 }
@@ -47,6 +50,7 @@ module resources 'resources.bicep' = {
   params: {
     location: location
     staticWebAppLocation: staticWebAppLocation
+    openAiLocation: openAiLocation
     tags: tags
     appPassword: appPassword
     sessionSecret: sessionSecret
@@ -61,3 +65,4 @@ output SERVICE_API_URI string = resources.outputs.apiUri
 output SERVICE_WEB_URI string = resources.outputs.webUri
 output POSTGRES_HOST string = resources.outputs.postgresHost
 output POSTGRES_DATABASE string = resources.outputs.postgresDatabase
+output AZURE_OPENAI_ENDPOINT string = resources.outputs.openAiEndpoint

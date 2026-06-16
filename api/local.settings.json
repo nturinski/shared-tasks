@@ -6,7 +6,9 @@
     "APP_PASSWORD": "changeme",
     "DATABASE_URL": "file:./dev.db",
     "CALENDAR_FEED_TOKEN": "dev-calendar-token-change-me",
-    "SESSION_SECRET": "dev-session-secret-change-me"
+    "SESSION_SECRET": "dev-session-secret-change-me",
+    "AZURE_OPENAI_ENDPOINT": "",
+    "AZURE_OPENAI_DEPLOYMENT": "gpt-4.1-mini"
   },
   "Host": {
     "CORS": "*"

@@ -4,6 +4,9 @@ param location string
 @description('Location for the Static Web App control resource.')
 param staticWebAppLocation string
 
+@description('Location for the Azure OpenAI account.')
+param openAiLocation string = location
+
 @description('Tags applied to all resources.')
 param tags object
 
@@ -18,10 +21,12 @@ param calendarFeedToken string
 
 var resourceToken = uniqueString(resourceGroup().id)
 var postgresDatabaseName = 'shared_tasks'
+var openAiDeploymentName = 'gpt-4.1-mini'
 
 // Built-in role definition IDs
 var storageBlobDataOwnerRoleId = 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
 var keyVaultSecretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6'
+var cognitiveServicesOpenAiUserRoleId = '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'
 
 // -------------------------------------------------------------------------
 // Identity
@@ -220,6 +225,50 @@ resource postgresAllowAzure 'Microsoft.DBforPostgreSQL/flexibleServers/firewallR
 }
 
 // -------------------------------------------------------------------------
+// Azure OpenAI (categorization, NL parsing, suggestions)
+// -------------------------------------------------------------------------
+resource openAi 'Microsoft.CognitiveServices/accounts@2024-10-01' = {
+  name: 'oai-${resourceToken}'
+  location: openAiLocation
+  tags: tags
+  kind: 'OpenAI'
+  sku: {
+    name: 'S0'
+  }
+  properties: {
+    customSubDomainName: 'oai-${resourceToken}'
+    publicNetworkAccess: 'Enabled'
+    disableLocalAuth: true
+  }
+}
+
+resource openAiDeployment 'Microsoft.CognitiveServices/accounts/deployments@2024-10-01' = {
+  parent: openAi
+  name: openAiDeploymentName
+  sku: {
+    name: 'Standard'
+    capacity: 30
+  }
+  properties: {
+    model: {
+      format: 'OpenAI'
+      name: 'gpt-4.1-mini'
+      version: '2025-04-14'
+    }
+  }
+}
+
+resource openAiUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(openAi.id, identity.id, cognitiveServicesOpenAiUserRoleId)
+  scope: openAi
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', cognitiveServicesOpenAiUserRoleId)
+    principalId: identity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// -------------------------------------------------------------------------
 // Function App (Flex Consumption)
 // -------------------------------------------------------------------------
 resource plan 'Microsoft.Web/serverfarms@2023-12-01' = {
@@ -330,12 +379,22 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
           name: 'CALENDAR_FEED_TOKEN'
           value: '@Microsoft.KeyVault(SecretUri=${calendarFeedTokenSecret.properties.secretUri})'
         }
+        {
+          name: 'AZURE_OPENAI_ENDPOINT'
+          value: openAi.properties.endpoint
+        }
+        {
+          name: 'AZURE_OPENAI_DEPLOYMENT'
+          value: openAiDeploymentName
+        }
       ]
     }
   }
   dependsOn: [
     storageBlobDataOwner
     keyVaultSecretsUser
+    openAiUser
+    openAiDeployment
   ]
 }
 
@@ -370,3 +429,4 @@ output apiUri string = 'https://${functionApp.properties.defaultHostName}'
 output webUri string = 'https://${staticWebApp.properties.defaultHostname}'
 output postgresHost string = postgres.properties.fullyQualifiedDomainName
 output postgresDatabase string = postgresDatabaseName
+output openAiEndpoint string = openAi.properties.endpoint

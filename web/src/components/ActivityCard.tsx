@@ -1,14 +1,48 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
-import type { Activity } from "@shared-tasks/shared";
+import type { Activity, Category } from "@shared-tasks/shared";
+import StarRating from "./StarRating";
+import CategoryPicker from "./CategoryPicker";
 
 interface Props {
   activity: Activity;
   onToggle: (id: string) => void;
   onDelete: (id: string) => void;
   onEdit: (activity: Activity) => void;
+  onRate?: (id: string, rating: number) => void;
+  onSetCategories?: (id: string, categories: string[]) => void;
+  categories?: Category[];
+  onCreateCategory?: (name: string) => Promise<void>;
 }
 
-export default function ActivityCard({ activity, onToggle, onDelete, onEdit }: Props) {
+function isPast(dateStr: string | null): boolean {
+  if (!dateStr) return false;
+  const d = new Date(dateStr);
+  return !Number.isNaN(d.getTime()) && d.getTime() < Date.now();
+}
+
+function formatWindow(start: string | null, end: string | null): string | null {
+  if (!start && !end) return null;
+  const fmt = (s: string) => new Date(s).toLocaleDateString();
+  if (start && end) return `${fmt(start)} – ${fmt(end)}`;
+  if (end) return `by ${fmt(end)}`;
+  return `from ${fmt(start!)}`;
+}
+
+export default function ActivityCard({
+  activity,
+  onToggle,
+  onDelete,
+  onEdit,
+  onRate,
+  onSetCategories,
+  categories = [],
+  onCreateCategory,
+}: Props) {
+  const [editingBuckets, setEditingBuckets] = useState(false);
+  const ratable = onRate && (activity.completed || isPast(activity.date));
+  const windowLabel = formatWindow(activity.windowStart, activity.windowEnd);
+
   return (
     <motion.div
       layout
@@ -48,10 +82,56 @@ export default function ActivityCard({ activity, onToggle, onDelete, onEdit }: P
           {activity.notes && (
             <p className="text-sm text-gray-500 mt-0.5 truncate">{activity.notes}</p>
           )}
-          <div className="flex items-center gap-2 mt-2 text-xs text-gray-400">
+          {activity.location && (
+            <p className="text-sm text-gray-500 mt-0.5 flex items-center gap-1">
+              <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              <span className="truncate">{activity.location}</span>
+            </p>
+          )}
+
+          {(activity.categories.length > 0 || onSetCategories) && (
+            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+              {activity.categories.map((cat) => (
+                <span
+                  key={cat}
+                  className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-medium"
+                >
+                  {cat}
+                </span>
+              ))}
+              {onSetCategories && (
+                <button
+                  onClick={() => setEditingBuckets((v) => !v)}
+                  className="px-2 py-0.5 rounded-full border border-dashed border-gray-300 text-gray-400 text-xs hover:border-primary hover:text-primary transition"
+                >
+                  {editingBuckets ? "Done" : "Edit buckets"}
+                </button>
+              )}
+            </div>
+          )}
+          {editingBuckets && onSetCategories && (
+            <div className="mt-2">
+              <CategoryPicker
+                available={categories}
+                selected={activity.categories}
+                onChange={(next) => onSetCategories(activity.id, next)}
+                onCreateCategory={onCreateCategory}
+              />
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 mt-2 text-xs text-gray-400">
             {activity.date && (
               <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
                 {new Date(activity.date).toLocaleDateString()}
+              </span>
+            )}
+            {windowLabel && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">
+                ⏳ {windowLabel}
               </span>
             )}
             {activity.createdBy && <span>by {activity.createdBy}</span>}
@@ -59,6 +139,13 @@ export default function ActivityCard({ activity, onToggle, onDelete, onEdit }: P
               <span className="text-green-600">✓ {activity.completedBy}</span>
             )}
           </div>
+
+          {ratable && (
+            <div className="flex items-center gap-2 mt-2">
+              <span className="text-xs text-gray-400">Rate it:</span>
+              <StarRating value={activity.rating} onRate={(r) => onRate!(activity.id, r)} />
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-1">
           <button

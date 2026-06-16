@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { api } from "../api/client";
+import { useCategories } from "../hooks/useCategories";
 
 interface Props {
   displayName: string;
@@ -12,6 +13,8 @@ export default function SettingsPage({ displayName, onNameChange, onLogout }: Pr
   const [name, setName] = useState(displayName);
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
+  const { categories, refresh: refreshCategories } = useCategories();
+  const [newBucket, setNewBucket] = useState("");
 
   const feedUrl = `${window.location.origin}/api/calendar.ics?token=${
     localStorage.getItem("calendarToken") || "your-token-here"
@@ -24,6 +27,20 @@ export default function SettingsPage({ displayName, onNameChange, onLogout }: Pr
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     }
+  };
+
+  const handleAddBucket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newBucket.trim();
+    if (!trimmed) return;
+    await api.createCategory({ name: trimmed });
+    setNewBucket("");
+    refreshCategories();
+  };
+
+  const handleDeleteBucket = async (id: string) => {
+    await api.deleteCategory(id);
+    refreshCategories();
   };
 
   const handleCopy = async () => {
@@ -58,6 +75,52 @@ export default function SettingsPage({ displayName, onNameChange, onLogout }: Pr
             className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary-600 transition disabled:opacity-50"
           >
             {saved ? "Saved!" : "Save"}
+          </button>
+        </form>
+      </motion.div>
+
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.05 }}
+        className="bg-white rounded-xl border border-gray-200 p-5"
+      >
+        <h2 className="font-semibold text-gray-900 mb-1">Buckets</h2>
+        <p className="text-sm text-gray-500 mb-3">Organize activities into categories. Activities can belong to multiple buckets.</p>
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          {categories.map((cat) => (
+            <span
+              key={cat.id}
+              className="group inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700 text-xs font-medium"
+            >
+              {cat.name}
+              <button
+                onClick={() => handleDeleteBucket(cat.id)}
+                className="text-indigo-400 hover:text-red-500 transition"
+                aria-label={`Delete ${cat.name}`}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+          {categories.length === 0 && (
+            <span className="text-sm text-gray-400">No buckets yet</span>
+          )}
+        </div>
+        <form onSubmit={handleAddBucket} className="flex gap-2">
+          <input
+            type="text"
+            value={newBucket}
+            onChange={(e) => setNewBucket(e.target.value)}
+            placeholder="New bucket name"
+            className="flex-1 px-3 py-2 rounded-lg border border-gray-200 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none text-sm"
+          />
+          <button
+            type="submit"
+            disabled={!newBucket.trim()}
+            className="px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary-600 transition disabled:opacity-50"
+          >
+            Add
           </button>
         </form>
       </motion.div>

@@ -3,9 +3,11 @@ import { useState, useEffect } from "react";
 import ActivitiesPage from "./pages/ActivitiesPage";
 import CalendarPage from "./pages/CalendarPage";
 import SettingsPage from "./pages/SettingsPage";
+import SuggestionsPage from "./pages/SuggestionsPage";
 import PasswordGate from "./components/PasswordGate";
 import NamePrompt from "./components/NamePrompt";
 import Nav from "./components/Nav";
+import { useUnviewedSuggestions } from "./hooks/useSuggestions";
 import { api } from "./api/client";
 
 export default function App() {
@@ -45,14 +47,27 @@ export default function App() {
     return <NamePrompt onSubmit={handleNameSet} />;
   }
 
+  return <AuthenticatedApp displayName={displayName} onNameChange={handleNameSet} onLogout={() => setAuthenticated(false)} />;
+}
+
+interface AuthenticatedAppProps {
+  displayName: string;
+  onNameChange: (name: string) => void;
+  onLogout: () => void;
+}
+
+function AuthenticatedApp({ displayName, onNameChange, onLogout }: AuthenticatedAppProps) {
+  const { count: unviewedSuggestions, refresh: refreshBadge } = useUnviewedSuggestions();
+
   return (
     <div className="min-h-screen bg-surface">
-      <Nav displayName={displayName} />
+      <Nav displayName={displayName} suggestionCount={unviewedSuggestions} />
       <main className="max-w-4xl mx-auto px-4 py-6">
         <Routes>
           <Route path="/" element={<ActivitiesPage displayName={displayName} />} />
+          <Route path="/suggestions" element={<SuggestionsPage displayName={displayName} onBadgeClear={refreshBadge} />} />
           <Route path="/calendar" element={<CalendarPage />} />
-          <Route path="/settings" element={<SettingsPage displayName={displayName} onNameChange={handleNameSet} onLogout={() => setAuthenticated(false)} />} />
+          <Route path="/settings" element={<SettingsPage displayName={displayName} onNameChange={onNameChange} onLogout={onLogout} />} />
         </Routes>
       </main>
     </div>
