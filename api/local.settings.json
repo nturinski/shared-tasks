@@ -1,0 +1,14 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "",
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+    "APP_PASSWORD": "changeme",
+    "DATABASE_URL": "file:./dev.db",
+    "CALENDAR_FEED_TOKEN": "dev-calendar-token-change-me",
+    "SESSION_SECRET": "dev-session-secret-change-me"
+  },
+  "Host": {
+    "CORS": "*"
+  }
+}

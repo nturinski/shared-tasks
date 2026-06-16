@@ -1,0 +1,17 @@
+{
+  "name": "shared-tasks",
+  "private": true,
+  "workspaces": ["shared", "api", "web"],
+  "scripts": {
+    "install:all": "cd shared && npm install && cd ../api && npm install && cd ../web && npm install",
+    "build:shared": "cd shared && npm run build",
+    "dev": "npm run build:shared && concurrently -n api,web -c blue,green \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "cd api && npm run build && func start",
+    "dev:web": "cd web && npm run dev",
+    "db:generate": "cd api && npx drizzle-kit generate",
+    "db:migrate": "cd api && npx drizzle-kit push"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

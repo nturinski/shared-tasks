@@ -1,0 +1,68 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "shell",
+      "label": "shared-tasks-api: npm install",
+      "command": "npm install",
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": [],
+      "runOptions": { "instanceLimit": 1, "instancePolicy": "silent" }
+    },
+    {
+      "type": "shell",
+      "label": "shared-tasks-api: build shared",
+      "command": "npm run build",
+      "options": { "cwd": "${workspaceFolder}/shared" },
+      "dependsOn": ["shared-tasks-api: npm install"],
+      "problemMatcher": "$tsc",
+      "runOptions": { "instanceLimit": 1, "instancePolicy": "silent" }
+    },
+    {
+      "type": "shell",
+      "label": "shared-tasks-api: npm clean",
+      "command": "npm run clean",
+      "options": { "cwd": "${workspaceFolder}/api" },
+      "dependsOn": ["shared-tasks-api: build shared"],
+      "problemMatcher": [],
+      "runOptions": { "instanceLimit": 1, "instancePolicy": "silent" }
+    },
+    {
+      "type": "shell",
+      "label": "shared-tasks-api: npm watch",
+      "command": "npm run watch",
+      "options": { "cwd": "${workspaceFolder}/api" },
+      "dependsOn": ["shared-tasks-api: npm clean"],
+      "isBackground": true,
+      "problemMatcher": "$tsc-watch",
+      "runOptions": { "instanceLimit": 1, "instancePolicy": "silent" }
+    },
+    {
+      "type": "func",
+      "label": "shared-tasks-api: func host start",
+      "command": "host start",
+      "options": { "cwd": "${workspaceFolder}/api" },
+      "dependsOn": ["shared-tasks-api: npm watch"],
+      "isBackground": true,
+      "problemMatcher": "$func-node-watch",
+      "runOptions": { "instanceLimit": 1, "instancePolicy": "terminateOldest" }
+    },
+    {
+      "type": "shell",
+      "label": "shared-tasks-web dev",
+      "command": "npm run dev",
+      "options": { "cwd": "${workspaceFolder}/web" },
+      "isBackground": true,
+      "runOptions": { "instanceLimit": 1, "instancePolicy": "terminateOldest" },
+      "problemMatcher": {
+        "owner": "vite",
+        "pattern": { "regexp": "^$" },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "VITE",
+          "endsPattern": "Local:"
+        }
+      }
+    }
+  ]
+}
