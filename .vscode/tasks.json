@@ -34,7 +34,18 @@
       "options": { "cwd": "${workspaceFolder}/api" },
       "dependsOn": ["shared-tasks-api: npm clean"],
       "isBackground": true,
-      "problemMatcher": "$tsc-watch",
+      "problemMatcher": {
+        "owner": "esbuild",
+        "pattern": {
+          "regexp": "^\\s*(?:✘|error:)\\s+(.*)$",
+          "message": 1
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": ".*\\[watch\\] build started.*",
+          "endsPattern": ".*(\\[watch\\] build finished|esbuild: watching for changes).*"
+        }
+      },
       "runOptions": { "instanceLimit": 1, "instancePolicy": "silent" }
     },
     {
@@ -56,11 +67,15 @@
       "runOptions": { "instanceLimit": 1, "instancePolicy": "terminateOldest" },
       "problemMatcher": {
         "owner": "vite",
-        "pattern": { "regexp": "^$" },
+        "pattern": {
+          "regexp": "^\\s*(error|ERROR)\\s+(.*)$",
+          "severity": 1,
+          "message": 2
+        },
         "background": {
           "activeOnStart": true,
-          "beginsPattern": "VITE",
-          "endsPattern": "Local:"
+          "beginsPattern": ".*> vite.*",
+          "endsPattern": ".*(Local|localhost).*"
         }
       }
     }

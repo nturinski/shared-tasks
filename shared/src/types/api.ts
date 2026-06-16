@@ -1,4 +1,4 @@
-import type { Activity } from "./entities.js";
+import type { Activity, Category, Suggestion } from "./entities.js";
 
 export interface ApiError {
   error: {
@@ -36,6 +36,10 @@ export interface CreateActivityRequest {
   title: string;
   notes?: string | null;
   date?: string | null;
+  location?: string | null;
+  windowStart?: string | null;
+  windowEnd?: string | null;
+  categories?: string[];
   createdBy?: string | null;
 }
 
@@ -43,10 +47,57 @@ export interface UpdateActivityRequest {
   title?: string;
   notes?: string | null;
   date?: string | null;
+  location?: string | null;
+  windowStart?: string | null;
+  windowEnd?: string | null;
 }
 
 export interface ToggleActivityRequest {
   completedBy?: string | null;
+}
+
+export interface RateActivityRequest {
+  rating: number;
+}
+
+export interface SetActivityCategoriesRequest {
+  categories: string[];
+}
+
+export interface ParseActivityRequest {
+  text: string;
+}
+
+export interface ParseActivityResponse {
+  title: string;
+  notes?: string | null;
+  date?: string | null;
+  location?: string | null;
+  windowStart?: string | null;
+  windowEnd?: string | null;
+  categories?: string[];
+}
+
+export interface CategoriesResponse {
+  categories: Category[];
+}
+
+export interface CategoryResponse {
+  category: Category;
+}
+
+export interface CreateCategoryRequest {
+  name: string;
+  isOutdoor?: boolean;
+}
+
+export interface SuggestionsResponse {
+  suggestions: Suggestion[];
+  unviewedCount: number;
+}
+
+export interface SuggestionResponse {
+  suggestion: Suggestion;
 }
 
 export interface SuccessResponse {

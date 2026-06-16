@@ -2,8 +2,10 @@ import { useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import type { Activity } from "@shared-tasks/shared";
 import { useActivities } from "../hooks/useActivities";
+import { useCategories } from "../hooks/useCategories";
 import ActivityCard from "../components/ActivityCard";
-import ActivityForm from "../components/ActivityForm";
+import ActivityForm, { type ActivityFormData } from "../components/ActivityForm";
+import RatingModal from "../components/RatingModal";
 import { useCelebration } from "../components/Celebrations";
 import { api } from "../api/client";
 
@@ -13,13 +15,24 @@ interface Props {
 
 export default function ActivitiesPage({ displayName }: Props) {
   const { activities, loading, error, refresh } = useActivities();
+  const { categories, refresh: refreshCategories } = useCategories();
   const [editingActivity, setEditingActivity] = useState<Activity | null>(null);
+  const [ratingActivity, setRatingActivity] = useState<Activity | null>(null);
+  const [filter, setFilter] = useState<string | null>(null);
   const celebrate = useCelebration();
 
-  const activeActivities = activities.filter((a) => !a.completed);
-  const completedActivities = activities.filter((a) => a.completed);
+  const handleCreateCategory = async (name: string) => {
+    await api.createCategory({ name });
+    refreshCategories();
+  };
 
-  const handleAdd = async (data: { title: string; notes?: string; date?: string }) => {
+  const filtered = filter
+    ? activities.filter((a) => a.categories.includes(filter))
+    : activities;
+  const activeActivities = filtered.filter((a) => !a.completed);
+  const completedActivities = filtered.filter((a) => a.completed);
+
+  const handleAdd = async (data: ActivityFormData) => {
     await api.createActivity({ ...data, createdBy: displayName });
     celebrate("add");
     refresh();
@@ -27,8 +40,10 @@ export default function ActivitiesPage({ displayName }: Props) {
 
   const handleToggle = async (id: string) => {
     const activity = activities.find((a) => a.id === id);
-    if (activity && !activity.completed) celebrate("complete");
-    await api.toggleActivity(id, { completedBy: displayName });
+    const justCompleted = activity && !activity.completed;
+    if (justCompleted) celebrate("complete");
+    const updated = await api.toggleActivity(id, { completedBy: displayName });
+    if (justCompleted) setRatingActivity(updated.activity);
     refresh();
   };
 
@@ -37,12 +52,68 @@ export default function ActivitiesPage({ displayName }: Props) {
     refresh();
   };
 
-  const handleEdit = async (data: { title: string; notes?: string; date?: string }) => {
+  const handleEdit = async (data: ActivityFormData) => {
     if (!editingActivity) return;
     await api.updateActivity(editingActivity.id, data);
     setEditingActivity(null);
     refresh();
   };
+
+  const handleRate = async (id: string, rating: number) => {
+    try {
+      await api.rateActivity(id, rating);
+      refresh();
+    } catch (e) {
+      alert(`Couldn't save rating: ${e instanceof Error ? e.message : "unknown error"}`);
+    }
+  };
+
+  const handleModalRate = async (id: string, rating: number) => {
+    setRatingActivity(null);
+    try {
+      await api.rateActivity(id, rating);
+      refresh();
+    } catch (e) {
+      alert(`Couldn't save rating: ${e instanceof Error ? e.message : "unknown error"}`);
+    }
+  };
+
+  const handleSetCategories = async (id: string, cats: string[]) => {
+    await api.setActivityCategories(id, cats);
+    refresh();
+  };
+
+  const renderActivity = (activity: Activity) =>
+    editingActivity?.id === activity.id ? (
+      <ActivityForm
+        key={activity.id}
+        initialData={{
+          title: activity.title,
+          notes: activity.notes || "",
+          date: activity.date ? activity.date.slice(0, 10) : "",
+          location: activity.location || "",
+          windowStart: activity.windowStart ? activity.windowStart.slice(0, 10) : "",
+          windowEnd: activity.windowEnd ? activity.windowEnd.slice(0, 10) : "",
+          categories: activity.categories,
+        }}
+        onSubmit={handleEdit}
+        onCancel={() => setEditingActivity(null)}
+        categories={categories}
+        onCreateCategory={handleCreateCategory}
+      />
+    ) : (
+      <ActivityCard
+        key={activity.id}
+        activity={activity}
+        onToggle={handleToggle}
+        onDelete={handleDelete}
+        onEdit={setEditingActivity}
+        onRate={handleRate}
+        onSetCategories={handleSetCategories}
+        categories={categories}
+        onCreateCategory={handleCreateCategory}
+      />
+    );
 
   if (loading) {
     return (
@@ -70,7 +141,35 @@ export default function ActivitiesPage({ displayName }: Props) {
 
   return (
     <div className="space-y-6">
-      <ActivityForm onSubmit={handleAdd} />
+      <ActivityForm
+        onSubmit={handleAdd}
+        categories={categories}
+        onCreateCategory={handleCreateCategory}
+      />
+
+      {categories.length > 0 && activities.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            onClick={() => setFilter(null)}
+            className={`px-2.5 py-1 rounded-full text-xs font-medium transition ${
+              filter === null ? "bg-primary text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+            }`}
+          >
+            All
+          </button>
+          {categories.map((cat) => (
+            <button
+              key={cat.id}
+              onClick={() => setFilter(cat.name)}
+              className={`px-2.5 py-1 rounded-full text-xs font-medium transition ${
+                filter === cat.name ? "bg-primary text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+              }`}
+            >
+              {cat.name}
+            </button>
+          ))}
+        </div>
+      )}
 
       {activities.length === 0 && (
         <div className="bg-white border border-dashed border-gray-300 rounded-xl p-8 text-center">
@@ -85,24 +184,7 @@ export default function ActivitiesPage({ displayName }: Props) {
             Active · {activeActivities.length}
           </h2>
           <AnimatePresence mode="popLayout">
-            {activeActivities.map((activity) =>
-              editingActivity?.id === activity.id ? (
-                <ActivityForm
-                  key={activity.id}
-                  initialData={{ title: activity.title, notes: activity.notes || "", date: activity.date || "" }}
-                  onSubmit={handleEdit}
-                  onCancel={() => setEditingActivity(null)}
-                />
-              ) : (
-                <ActivityCard
-                  key={activity.id}
-                  activity={activity}
-                  onToggle={handleToggle}
-                  onDelete={handleDelete}
-                  onEdit={setEditingActivity}
-                />
-              )
-            )}
+            {activeActivities.map(renderActivity)}
           </AnimatePresence>
         </div>
       )}
@@ -113,18 +195,16 @@ export default function ActivitiesPage({ displayName }: Props) {
             Completed · {completedActivities.length}
           </h2>
           <AnimatePresence mode="popLayout">
-            {completedActivities.map((activity) => (
-              <ActivityCard
-                key={activity.id}
-                activity={activity}
-                onToggle={handleToggle}
-                onDelete={handleDelete}
-                onEdit={setEditingActivity}
-              />
-            ))}
+            {completedActivities.map(renderActivity)}
           </AnimatePresence>
         </div>
       )}
+
+      <RatingModal
+        activity={ratingActivity}
+        onSubmit={handleModalRate}
+        onClose={() => setRatingActivity(null)}
+      />
     </div>
   );
 }

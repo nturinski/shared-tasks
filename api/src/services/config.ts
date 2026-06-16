@@ -3,6 +3,8 @@ interface AppConfig {
   databaseUrl: string;
   calendarFeedToken: string;
   sessionSecret: string;
+  openAiEndpoint: string | null;
+  openAiDeployment: string;
 }
 
 export function loadConfig(): AppConfig {
@@ -21,5 +23,7 @@ export function loadConfig(): AppConfig {
     databaseUrl: process.env.DATABASE_URL || "file:./dev.db",
     calendarFeedToken: process.env.CALENDAR_FEED_TOKEN || crypto.randomUUID(),
     sessionSecret,
+    openAiEndpoint: process.env.AZURE_OPENAI_ENDPOINT || null,
+    openAiDeployment: process.env.AZURE_OPENAI_DEPLOYMENT || "gpt-4.1-mini",
   };
 }

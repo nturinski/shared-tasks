@@ -7,6 +7,11 @@ import type {
   CreateActivityRequest,
   UpdateActivityRequest,
   ToggleActivityRequest,
+  CategoriesResponse,
+  CategoryResponse,
+  CreateCategoryRequest,
+  SuggestionsResponse,
+  ParseActivityResponse,
 } from "@shared-tasks/shared";
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -58,4 +63,55 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(data || {}),
     }),
+
+  rateActivity: (id: string, rating: number) =>
+    request<ActivityResponse>(`/api/activities/${id}/rating`, {
+      method: "PATCH",
+      body: JSON.stringify({ rating }),
+    }),
+
+  setActivityCategories: (id: string, categories: string[]) =>
+    request<ActivityResponse>(`/api/activities/${id}/categories`, {
+      method: "PUT",
+      body: JSON.stringify({ categories }),
+    }),
+
+  parseActivity: (text: string) =>
+    request<ParseActivityResponse>("/api/activities/parse", {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+
+  getCategories: () =>
+    request<CategoriesResponse>("/api/categories"),
+
+  createCategory: (data: CreateCategoryRequest) =>
+    request<CategoryResponse>("/api/categories", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  deleteCategory: (id: string) =>
+    request<SuccessResponse>(`/api/categories/${id}`, { method: "DELETE" }),
+
+  getSuggestions: () =>
+    request<SuggestionsResponse>("/api/suggestions"),
+
+  markSuggestionsViewed: () =>
+    request<SuccessResponse>("/api/suggestions/viewed", { method: "POST" }),
+
+  acceptSuggestion: (id: string, createdBy?: string) =>
+    request<ActivityResponse>(`/api/suggestions/${id}/accept`, {
+      method: "POST",
+      body: JSON.stringify({ createdBy }),
+    }),
+
+  dismissSuggestion: (id: string) =>
+    request<SuccessResponse>(`/api/suggestions/${id}/dismiss`, { method: "POST" }),
+
+  generateSuggestions: () =>
+    request<{ success: boolean; count: number }>("/api/suggestions/generate", { method: "POST" }),
 };
+
+export type { Activity };
+
