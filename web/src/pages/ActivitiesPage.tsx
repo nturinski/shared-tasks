@@ -13,12 +13,75 @@ interface Props {
   displayName: string;
 }
 
+type SortKey = "date" | "title" | "bucket" | "rating" | "created";
+type SortDir = "asc" | "desc";
+
+const SORT_OPTIONS: { key: SortKey; label: string }[] = [
+  { key: "date", label: "Date" },
+  { key: "title", label: "Name" },
+  { key: "bucket", label: "Bucket" },
+  { key: "rating", label: "Rating" },
+  { key: "created", label: "Recently added" },
+];
+
+/** Compares two values, always sorting null/undefined to the end. */
+function compareNullable<T>(a: T | null, b: T | null, cmp: (x: T, y: T) => number): number {
+  const aEmpty = a === null || a === undefined;
+  const bEmpty = b === null || b === undefined;
+  if (aEmpty && bEmpty) return 0;
+  if (aEmpty) return 1;
+  if (bEmpty) return -1;
+  return cmp(a as T, b as T);
+}
+
+function sortActivities(activities: Activity[], key: SortKey, dir: SortDir): Activity[] {
+  const factor = dir === "asc" ? 1 : -1;
+  const sorted = [...activities].sort((a, b) => {
+    let result: number;
+    switch (key) {
+      case "title":
+        result = a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
+        break;
+      case "bucket": {
+        const firstBucket = (act: Activity) =>
+          act.categories.length > 0
+            ? [...act.categories].sort((x, y) => x.localeCompare(y))[0]
+            : null;
+        result = compareNullable(firstBucket(a), firstBucket(b), (x, y) =>
+          x.localeCompare(y, undefined, { sensitivity: "base" })
+        );
+        break;
+      }
+      case "rating":
+        result = compareNullable(a.rating, b.rating, (x, y) => x - y);
+        break;
+      case "created":
+        result = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+        break;
+      case "date":
+      default:
+        result = compareNullable(
+          a.date,
+          b.date,
+          (x, y) => new Date(x).getTime() - new Date(y).getTime()
+        );
+        break;
+    }
+    // Tie-breaker keeps ordering stable and predictable.
+    if (result === 0) result = a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
+    return result * factor;
+  });
+  return sorted;
+}
+
 export default function ActivitiesPage({ displayName }: Props) {
   const { activities, loading, error, refresh } = useActivities();
   const { categories, refresh: refreshCategories } = useCategories();
   const [editingActivity, setEditingActivity] = useState<Activity | null>(null);
   const [ratingActivity, setRatingActivity] = useState<Activity | null>(null);
   const [filter, setFilter] = useState<string | null>(null);
+  const [sortKey, setSortKey] = useState<SortKey>("date");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
   const celebrate = useCelebration();
 
   const handleCreateCategory = async (name: string) => {
@@ -29,8 +92,16 @@ export default function ActivitiesPage({ displayName }: Props) {
   const filtered = filter
     ? activities.filter((a) => a.categories.includes(filter))
     : activities;
-  const activeActivities = filtered.filter((a) => !a.completed);
-  const completedActivities = filtered.filter((a) => a.completed);
+  const activeActivities = sortActivities(
+    filtered.filter((a) => !a.completed),
+    sortKey,
+    sortDir
+  );
+  const completedActivities = sortActivities(
+    filtered.filter((a) => a.completed),
+    sortKey,
+    sortDir
+  );
 
   const handleAdd = async (data: ActivityFormData) => {
     await api.createActivity({ ...data, createdBy: displayName });
@@ -168,6 +239,30 @@ export default function ActivitiesPage({ displayName }: Props) {
               {cat.name}
             </button>
           ))}
+        </div>
+      )}
+
+      {activities.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-medium text-gray-400 mr-0.5">Sort</span>
+          {SORT_OPTIONS.map((opt) => (
+            <button
+              key={opt.key}
+              onClick={() => setSortKey(opt.key)}
+              className={`px-2.5 py-1 rounded-full text-xs font-medium transition ${
+                sortKey === opt.key ? "bg-primary text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+          <button
+            onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
+            className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition flex items-center gap-1"
+            title={sortDir === "asc" ? "Ascending" : "Descending"}
+          >
+            {sortDir === "asc" ? "↑ Asc" : "↓ Desc"}
+          </button>
         </div>
       )}
 
